@@ -1,0 +1,14 @@
+﻿import { bindings, defineConfig } from "cf/config";
+import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
+
+export default defineConfig({
+  worker: {
+    name: "domain-health",
+    compatibilityDate: "2026-12-08",
+    entrypoint,
+    env: {
+      APP_NAME: bindings.text("Domain Health Checker"),
+      APP_DESCRIPTION: bindings.text("A Cloudflare Worker that checks the health of a domain."),
+    },
+  },
+});
