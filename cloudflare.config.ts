@@ -6,6 +6,9 @@ export default defineConfig({
     name: "domain-health",
     compatibilityDate: "2026-12-08",
     entrypoint,
+    assets: {
+      runWorkerFirst: ["/check", "/whoami"],
+    },
     env: {
       APP_NAME: bindings.text("Domain Health Checker"),
       APP_DESCRIPTION: bindings.text("A Cloudflare Worker that checks the health of a domain."),

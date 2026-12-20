@@ -1,0 +1,98 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Domain Health Checker</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 42rem; margin: 2rem auto; padding: 0 1rem; color: #1a1a1a; }
+    h1 { margin-bottom: 0.25rem; }
+    p.sub { color: #555; margin-top: 0; }
+    form { display: flex; gap: 0.5rem; margin: 1.5rem 0; }
+    input { flex: 1; padding: 0.6rem; font-size: 1rem; border: 1px solid #999; border-radius: 6px; }
+    button { padding: 0.6rem 1.2rem; font-size: 1rem; border: 0; border-radius: 6px; background: #f6821f; color: #fff; cursor: pointer; }
+    .card { border: 1px solid #ddd; border-radius: 8px; padding: 0.9rem 1rem; margin-bottom: 0.8rem; }
+    .card h2 { margin: 0 0 0.4rem; font-size: 1.05rem; }
+    .ok { color: #1a7f37; } .bad { color: #b42318; } .warn { color: #9a6700; }
+    .note { color: #555; font-size: 0.9rem; }
+    code { word-break: break-all; font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <h1>Domain Health Checker</h1>
+  <p class="sub">Checks a domain's email protection (SPF, DMARC, MX) and website security headers. It only reads public information.</p>
+
+  <form id="form">
+    <input id="domain" placeholder="example.com" autocomplete="off" required>
+    <button type="submit">Check</button>
+  </form>
+
+  <div id="result"></div>
+
+  <script>
+    const form = document.getElementById("form");
+    const input = document.getElementById("domain");
+    const out = document.getElementById("result");
+
+    // Build elements with textContent only: DNS records are untrusted text.
+    function card(title, lines) {
+      const div = document.createElement("div");
+      div.className = "card";
+      const h = document.createElement("h2");
+      h.textContent = title;
+      div.appendChild(h);
+      for (const [cls, text] of lines) {
+        const p = document.createElement("div");
+        p.className = cls;
+        p.textContent = text;
+        div.appendChild(p);
+      }
+      return div;
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      out.replaceChildren(card("Checking...", [["note", "Looking up public records."]]));
+      try {
+        const res = await fetch("/check?domain=" + encodeURIComponent(input.value));
+        const d = await res.json();
+        if (!res.ok) { out.replaceChildren(card("Problem", [["bad", d.error || "Something went wrong"]])); return; }
+
+        const spf = d.email.spf, dmarc = d.email.dmarc, mx = d.email.mx, h = d.headers;
+        const cards = [];
+
+        cards.push(card("SPF (who may send mail)", [
+          [spf.found ? "ok" : "bad", spf.found ? "Found" : "Missing"],
+          ...spf.issues.map((t) => ["warn", t]),
+        ]));
+        cards.push(card("DMARC (what to do with fake mail)", [
+          [dmarc.found ? "ok" : "bad", dmarc.found ? "Found, policy: " + dmarc.policy : "Missing"],
+          ...dmarc.issues.map((t) => ["warn", t]),
+        ]));
+        cards.push(card("MX (where mail is delivered)", [
+          [mx.found ? "ok" : "warn", mx.found ? mx.records.join("  |  ") : "No mail servers listed"],
+        ]));
+
+        if (!h.reachable) {
+          cards.push(card("Website headers", [["warn", "Could not reach the website: " + h.error]]));
+        } else if (h.score === null) {
+          cards.push(card("Website headers", [["warn", h.note]]));
+        } else {
+          cards.push(card("Website headers: " + h.score, [
+            ["ok", "Present: " + (Object.keys(h.present).join(", ") || "none")],
+            ["bad", "Missing: " + (h.missing.join(", ") || "none")],
+            ["note", "Presence is not strength: a header can exist and still be weak."],
+          ]));
+        }
+
+        cards.push(card("About this result", [
+          ["note", "Checked " + d.checkedAt + (d.cached ? " (from cache, up to 1 hour old)" : " (fresh)")],
+        ]));
+        out.replaceChildren(...cards);
+      } catch (err) {
+        out.replaceChildren(card("Problem", [["bad", "Could not reach the checker."]]));
+      }
+    });
+  </script>
+</body>
+</html>
