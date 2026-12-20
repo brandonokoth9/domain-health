@@ -56,6 +56,16 @@ async function checkHeaders(domain: string) {
       redirect: "follow",
       signal: AbortSignal.timeout(8000),
     });
+    // An error page (4xx/5xx) is not the site: do not grade it
+    if (res.status >= 400) {
+      return {
+        reachable: true,
+        status: res.status,
+        finalUrl: res.url,
+        score: null,
+        note: `No working website: the server answered HTTP ${res.status}, so headers were not graded`,
+      };
+    }
     const present: Record<string, string> = {};
     const missing: string[] = [];
     for (const h of SECURITY_HEADERS) {
@@ -114,10 +124,23 @@ export default {
           { status: 400 },
         );
       }
+
+      // 1. Look on the whiteboard first (skip it with &fresh=1)
+      const cacheKey = `check:${domain}`;
+      const fresh = url.searchParams.get("fresh") === "1";
+      if (!fresh) {
+        const cached = (await env.CACHE.get(cacheKey, "json")) as Record<string, unknown> | null;
+        if (cached) return Response.json({ ...cached, cached: true });
+      }
+
+      // 2. Not on the board: do the real lookup, then write it down for an hour
       const [email, headers] = await Promise.all([checkEmail(domain), checkHeaders(domain)]);
-      return Response.json({ domain, checkedAt: new Date().toISOString(), email, headers });
+      const result = { domain, checkedAt: new Date().toISOString(), email, headers };
+      await env.CACHE.put(cacheKey, JSON.stringify(result), { expirationTtl: 3600 });
+      return Response.json({ ...result, cached: false });
     }
 
     return new Response("Not found", { status: 404 });
   },
 } satisfies ExportedHandler;
+
