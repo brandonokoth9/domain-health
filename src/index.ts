@@ -98,6 +98,22 @@ export default {
   async fetch(request): Promise<Response> {
     const url = new URL(request.url);
 
+
+    if (url.pathname === "/ai-test") {
+      const out = (await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
+        messages: [
+          { role: "system", content: "You are a concise assistant. Answer in two sentences." },
+          { role: "user", content: "In plain words, what is SPF in email?" },
+        ],
+        chat_template_kwargs: { enable_thinking: false },
+        max_tokens: 150,
+      })) as any;
+      return Response.json({
+        model: "gemma-4-26b-a4b-it",
+        answer: out?.choices?.[0]?.message?.content ?? out,
+      });
+    }
+
     if (url.pathname === "/") {
       return new Response(env.APP_NAME + " - " + env.APP_DESCRIPTION, {
         headers: { "content-type": "text/plain; charset=utf-8" },
